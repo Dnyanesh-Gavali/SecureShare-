@@ -1,4 +1,3 @@
-create database if not exists corporate_file_portal;
 use corporate_file_portal;
 
 -- 1. corporate departments
