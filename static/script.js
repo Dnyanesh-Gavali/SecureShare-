@@ -225,37 +225,37 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-     async function loadDashboardStats() {
-            try {
-                const response = await fetch('/api/dashboard/stats', {
-                    credentials: 'same-origin'
-                });
+    async function loadDashboardStats() {
+        try {
+            const response = await fetch('/api/dashboard/stats', {
+                credentials: 'same-origin'
+            });
 
-                const data = await response.json();
+            const data = await response.json();
 
-                if (!response.ok || data.status !== 'success') {
-                    throw new Error(data.message || 'Could not load dashboard stats');
-                }
-
-                document.getElementById('metric-files').textContent =
-                    data.stats.total_files;
-
-                document.getElementById('metric-users').textContent =
-                    data.stats.active_users;
-
-                document.getElementById('metric-perms').textContent =
-                    data.stats.permissions_granted;
-
-            } catch (error) {
-                console.error('Dashboard statistics error:', error);
-                showToast('Could not load dashboard statistics.', true);
+            if (!response.ok || data.status !== 'success') {
+                throw new Error(data.message || 'Could not load dashboard stats');
             }
+
+            document.getElementById('metric-files').textContent =
+                data.stats.total_files;
+
+            document.getElementById('metric-users').textContent =
+                data.stats.active_users;
+
+            document.getElementById('metric-perms').textContent =
+                data.stats.permissions_granted;
+
+        } catch (error) {
+            console.error('Dashboard statistics error:', error);
+            showToast('Could not load dashboard statistics.', true);
         }
+    }
 
     if (tableBody) {
         // Populate Metrics
 
-       
+
         // Retrieve the logged-in user from localStorage, fallback to mockData if directly opening page
         const activeUser = JSON.parse(localStorage.getItem('currentUser')) || mockData.currentUser;
 
@@ -672,6 +672,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
+    
 
     // 3. SPA ROUTING (Sidebar Navigation)
     const nav = document.getElementById('sidebar-nav');
@@ -712,6 +713,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (targetId === 'view-audit-logs') {
             loadAuditLogs();
         }
+
 
         // Load MAC policies whenever MAC Policies is opened
         if (targetId === 'mac-policies-section') {

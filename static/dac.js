@@ -1,5 +1,46 @@
 
 document.addEventListener("DOMContentLoaded", () => {
+    async function loadDacFiles() {
+        const select = document.getElementById('dac-file');
+        if (!select) return;
+
+        try {
+            const response = await fetch('/api/files', {
+                credentials: 'same-origin'
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || data.status !== 'success') {
+                throw new Error(data.message || 'Could not load files');
+            }
+
+            select.replaceChildren();
+
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = 'Select a file';
+            placeholder.disabled = true;
+            placeholder.selected = true;
+            select.appendChild(placeholder);
+
+            data.files.forEach(file => {
+                const option = document.createElement('option');
+                option.value = file.file_id;
+                option.textContent = file.filename;
+                select.appendChild(option);
+            });
+
+        } catch (error) {
+            console.error('Failed to load DAC files:', error);
+            select.replaceChildren();
+
+            const option = document.createElement('option');
+            option.value = '';
+            option.textContent = 'Could not load files';
+            select.appendChild(option);
+        }
+    }
     const nav = document.getElementById("sidebar-nav");
     const main = document.querySelector("main");
 
@@ -31,8 +72,7 @@ document.addEventListener("DOMContentLoaded", () => {
             <form id="dac-form">
                 <label>Select File</label>
                 <select id="dac-file" required>
-                    <option value="1">salary_report.pdf</option>
-                    <option value="2">project_report.pdf</option>
+                    <option value="">Loading files...</option>
                 </select>
 
                 <label>Recipient Email</label>
@@ -82,7 +122,7 @@ document.addEventListener("DOMContentLoaded", () => {
     `;
 
     main.appendChild(section);
-
+    loadDacFiles();
     const fileSelect = document.getElementById("dac-file");
     const tableBody = document.getElementById("dac-table-body");
     const message = document.getElementById("dac-message");
@@ -104,6 +144,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
     async function loadPermissions() {
         const fileId = fileSelect.value;
+        if (!fileId) {
+            message.textContent = "Select a file to view permissions.";
+            tableBody.replaceChildren();
+            return;
+        }
         message.textContent = "Loading permissions...";
         tableBody.replaceChildren();
 
