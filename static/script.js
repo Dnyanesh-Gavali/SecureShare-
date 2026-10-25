@@ -76,7 +76,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // ==========================================
     // 2. DASHBOARD PAGE (Index)
     // ==========================================
-    
+
     const tableBody = document.getElementById('file-table-body');
     if (tableBody) {
         // Populate Metrics
@@ -109,7 +109,7 @@ document.addEventListener("DOMContentLoaded", () => {
         // Render File Table
         mockData.files.forEach(file => {
             const row = document.createElement('tr');
-            
+
             // Determine tag class based on classification
             const tagClass = file.classification.toLowerCase();
 
@@ -125,6 +125,131 @@ document.addEventListener("DOMContentLoaded", () => {
                 </td>
             `;
             tableBody.appendChild(row);
+        });
+    }
+
+    // 4. Render Departments Grid
+    const deptGrid = document.getElementById('departments-grid');
+    if (deptGrid && mockData.departments) {
+        mockData.departments.forEach(dept => {
+            deptGrid.innerHTML += `
+                    <div class="metric-card">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                            <h3 style="margin: 0; font-size: 1.5rem;">${dept.name}</h3>
+                            <span class="tag low">${dept.status}</span>
+                        </div>
+                        <p style="color: var(--text-primary); margin-bottom: 0.5rem;"><strong>Head:</strong> ${dept.head}</p>
+                        <p style="color: var(--text-primary); margin-bottom: 0.5rem;"><strong>Active Users:</strong> ${dept.users}</p>
+                        <p style="color: var(--tag-high); font-size: 0.85rem; font-weight: 500; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+                            🔒 MAC: ${dept.mac_policy}
+                        </p>
+                    </div>
+                `;
+        });
+    }
+
+    // 5. Render Audit Logs Table
+    const auditBody = document.getElementById('audit-table-body');
+    if (auditBody && mockData.auditLogs) {
+        mockData.auditLogs.forEach(log => {
+            const resultClass = log.result === "Success" ? "low" : "high"; // low = Green, high = Red in our CSS
+
+            auditBody.innerHTML += `
+                    <tr>
+                        <td style="color: var(--text-secondary);">#${log.log_id}</td>
+                        <td>${log.time}</td>
+                        <td style="font-weight: 500;">${log.actor}</td>
+                        <td>${log.action}</td>
+                        <td><span class="tag ${resultClass}">${log.result}</span></td>
+                    </tr>
+                `;
+        });
+    }
+
+    // ==========================================
+    // 3. SPA ROUTING (Sidebar Navigation)
+    // ==========================================
+    const navLinks = document.querySelectorAll('#sidebar-nav li a');
+    const viewSections = document.querySelectorAll('.view-section');
+
+    navLinks.forEach(link => {
+        link.addEventListener('click', (e) => {
+            e.preventDefault(); // Prevent page reload
+
+            // 1. Remove active state from all sidebar links
+            document.querySelectorAll('#sidebar-nav li').forEach(li => li.classList.remove('active'));
+
+            // 2. Add active state to the clicked link's parent <li>
+            e.target.parentElement.classList.add('active');
+
+            // 3. Hide all view sections
+            viewSections.forEach(section => section.classList.remove('active'));
+
+            // 4. Show the targeted view section
+            const targetId = e.target.getAttribute('data-target');
+            document.getElementById(targetId).classList.add('active');
+        });
+    });
+
+    // ==========================================
+    // 6. MODAL HANDLING (Upload & Share)
+    // ==========================================
+    const uploadModal = document.getElementById('upload-modal');
+    const shareModal = document.getElementById('share-modal');
+    
+    // Open Upload Modal
+    const uploadBtn = document.getElementById('upload-btn');
+    if (uploadBtn) {
+        uploadBtn.addEventListener('click', () => {
+            uploadModal.classList.add('active');
+        });
+    }
+
+    // Open Share Modal (Event delegation for dynamically generated buttons)
+    if (tableBody) {
+        tableBody.addEventListener('click', (e) => {
+            if (e.target.innerText === 'Share') {
+                shareModal.classList.add('active');
+                // You could extract the filename here to show in the modal
+            }
+            if (e.target.innerText === 'Download') {
+                showToast("Initiating secure download...", false);
+            }
+        });
+    }
+
+    // Close Modals
+    document.getElementById('close-upload')?.addEventListener('click', () => uploadModal.classList.remove('active'));
+    document.getElementById('close-share')?.addEventListener('click', () => shareModal.classList.remove('active'));
+
+    // Close Modals if clicking outside the card
+    window.addEventListener('click', (e) => {
+        if (e.target === uploadModal) uploadModal.classList.remove('active');
+        if (e.target === shareModal) shareModal.classList.remove('active');
+    });
+
+    // Handle Upload Submission
+    const uploadForm = document.getElementById('upload-form');
+    if (uploadForm) {
+        uploadForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            // In reality, this would use fetch() with FormData
+            showToast("File encrypted and uploaded successfully!", false);
+            uploadModal.classList.remove('active');
+            uploadForm.reset();
+        });
+    }
+
+    // Handle Share Submission
+    const shareForm = document.getElementById('share-form');
+    if (shareForm) {
+        shareForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const grantee = document.getElementById('share-email').value;
+            // In reality, this would send a POST request to update the file_permissions table
+            showToast(`Access granted to ${grantee}`, false);
+            shareModal.classList.remove('active');
+            shareForm.reset();
         });
     }
 });
