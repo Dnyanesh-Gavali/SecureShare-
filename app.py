@@ -942,5 +942,125 @@ def download_file(file_id):
         if conn is not None and conn.is_connected():
             conn.close()
 
+@app.route("/api/audit-logs", methods=["GET"])
+def get_audit_logs():
+    user_id = session.get("user_id")
+
+    if user_id is None:
+        return jsonify({
+            "status": "error",
+            "message": "Authentication required"
+        }), 401
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute("""
+            SELECT
+                a.log_id,
+                u.email AS actor,
+                a.file_id,
+                a.action,
+                a.result,
+                a.details,
+                a.created_at
+            FROM audit_logs a
+            LEFT JOIN users u ON u.user_id = a.actor_id
+            ORDER BY a.created_at DESC, a.log_id DESC
+            LIMIT 100
+        """)
+
+        logs = cursor.fetchall()
+
+        return jsonify({
+            "status": "success",
+            "logs": logs
+        }), 200
+
+    except Error:
+        app.logger.exception("Failed to retrieve audit logs")
+        return jsonify({
+            "status": "error",
+            "message": "Could not retrieve audit logs"
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+
+@app.route("/api/files", methods=["GET"])
+def list_files():
+    user_id = session.get("user_id")
+
+    if user_id is None:
+        return jsonify({
+            "status": "error",
+            "message": "Authentication required"
+        }), 401
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute("""
+            SELECT
+                f.file_id,
+                f.filename,
+                f.department_id,
+                d.department_name AS department,
+                f.classification_level,
+                f.owner_id,
+                u.full_name AS owner
+            FROM files f
+            JOIN departments d
+                ON d.department_id = f.department_id
+            JOIN users u
+                ON u.user_id = f.owner_id
+            ORDER BY f.file_id DESC
+        """)
+
+        files = cursor.fetchall()
+
+        # Convert numeric classification levels to readable labels.
+        for file in files:
+            level = file["classification_level"]
+
+            file["classification"] = {
+                1: "LOW",
+                2: "MEDIUM",
+                3: "HIGH"
+            }.get(level, str(level))
+
+            file["clearance"] = f"L{level}"
+
+        return jsonify({
+            "status": "success",
+            "files": files
+        }), 200
+
+    except Error:
+        app.logger.exception("Failed to retrieve files")
+        return jsonify({
+            "status": "error",
+            "message": "Could not retrieve files"
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        if conn is not None and conn.is_connected():
+            conn.close()
+
 if __name__ == "__main__":
     app.run(debug=True)

@@ -466,3 +466,60 @@ input[type="file"] {
     cursor: pointer;
 }
 
+/* File Explorer action buttons */
+#file-table-body .file-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    min-width: 190px;
+}
+
+#file-table-body .file-actions button {
+    width: auto;
+    min-width: 0;
+    flex: 0 0 auto;
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+#file-table-body .file-download-btn {
+    background: var(--accent-blue);
+    color: white;
+    border: 1px solid var(--accent-blue);
+}
+
+#file-table-body .file-share-btn {
+    background: white;
+    color: var(--accent-blue);
+    border: 1px solid var(--accent-blue);
+}
+
+#file-table-body .file-download-btn:hover {
+    filter: brightness(0.92);
+}
+
+#file-table-body .file-share-btn:hover {
+    background: #eff6ff;
+}
+
+/* Keep the table usable on smaller screens */
+#view-dashboard .file-explorer,
+#view-dashboard .data-table {
+    max-width: 100%;
+}
+
+#view-dashboard .data-table {
+    width: 100%;
+    table-layout: auto;
+}
+
+#view-dashboard .data-table th,
+#view-dashboard .data-table td {
+    padding: 16px 12px;
+    vertical-align: middle;
+}

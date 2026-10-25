@@ -94,6 +94,82 @@ document.addEventListener("DOMContentLoaded", () => {
     // DASHBOARD PAGE (Index)
 
     const tableBody = document.getElementById('file-table-body');
+
+    async function loadFiles() {
+        if (!tableBody) return;
+
+        tableBody.innerHTML = '<tr><td colspan="6">Loading files...</td></tr>';
+
+        try {
+            const response = await fetch('/api/files', {
+                credentials: 'same-origin'
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || data.status !== 'success') {
+                throw new Error(data.message || 'Could not load files');
+            }
+
+            tableBody.replaceChildren();
+
+            if (!data.files || data.files.length === 0) {
+                tableBody.innerHTML =
+                    '<tr><td colspan="6">No files found.</td></tr>';
+                return;
+            }
+
+            data.files.forEach(file => {
+                const row = document.createElement('tr');
+                row.dataset.fileId = file.file_id;
+
+                const values = [
+                    `📄 ${file.filename}`,
+                    file.department || 'Unknown',
+                    file.classification || 'Unknown',
+                    file.clearance || 'Unknown',
+                    file.owner || 'Unknown'
+                ];
+
+                values.forEach((value, index) => {
+                    const cell = document.createElement('td');
+
+                    if (index === 2 || index === 3) {
+                        const tag = document.createElement('span');
+                        tag.className = `tag ${String(value).toLowerCase()}`;
+                        tag.textContent = value;
+                        cell.appendChild(tag);
+                    } else {
+                        cell.textContent = value;
+                    }
+
+                    row.appendChild(cell);
+                });
+
+                const actions = document.createElement('td');
+                actions.className = 'file-actions';
+
+                const downloadButton = document.createElement('button');
+                downloadButton.type = 'button';
+                downloadButton.textContent = 'Download';
+                downloadButton.className = 'file-download-btn';
+
+                const shareButton = document.createElement('button');
+                shareButton.type = 'button';
+                shareButton.textContent = 'Share';
+                shareButton.className = 'file-share-btn';
+
+                actions.append(downloadButton, shareButton);
+                row.appendChild(actions);
+                tableBody.appendChild(row);
+            });
+
+        } catch (error) {
+            console.error('File loading error:', error);
+            tableBody.innerHTML =
+                '<tr><td colspan="6">Could not load files. Check the console.</td></tr>';
+        }
+    }
     if (tableBody) {
         // Populate Metrics
         document.getElementById('metric-files').textContent = mockData.stats.totalFiles;
@@ -129,28 +205,83 @@ document.addEventListener("DOMContentLoaded", () => {
             });
         }
 
-        // Render File Table
-        mockData.files.forEach(file => {
-            const row = document.createElement('tr');
-            row.dataset.fileId = file.file_id;
+        async function loadFiles() {
+            const tableBody = document.getElementById('file-table-body');
+            if (!tableBody) return;
 
-            // Determine tag class based on classification
-            const tagClass = file.classification.toLowerCase();
+            tableBody.innerHTML = `
+        <tr><td colspan="6">Loading files...</td></tr>
+    `;
 
-            row.innerHTML = `
-                <td style="font-weight: 500;">📄 ${file.filename}</td>
-                <td>${file.department}</td>
-                <td><span class="tag ${tagClass}">${file.classification}</span></td>
-                <td><span class="tag ${tagClass}">${file.clearance}</span></td>
-                <td style="color: var(--text-secondary);">${file.owner}</td>
-                <td>
-                    <button style="background:var(--accent-blue); border:none; color:white; padding: 6px 12px; border-radius: 6px; font-weight: 500; cursor:pointer; margin-right: 8px; box-shadow: 0 2px 5px rgba(0,122,255,0.3);">Download</button>
-                    <button style="background:transparent; border:1px solid var(--accent-blue); color:var(--accent-blue); padding: 5px 11px; border-radius: 6px; font-weight: 500; cursor:pointer;">Share</button>
-                </td>
+            try {
+                const response = await fetch('/api/files');
+                const data = await response.json();
+
+                if (!response.ok || data.status !== 'success') {
+                    throw new Error(data.message || 'Could not load files');
+                }
+
+                tableBody.replaceChildren();
+
+                if (!data.files || data.files.length === 0) {
+                    tableBody.innerHTML = `
+                <tr><td colspan="6">No files found in the database.</td></tr>
             `;
-            tableBody.appendChild(row);
-        });
+                    return;
+                }
+
+                data.files.forEach(file => {
+                    const row = document.createElement('tr');
+                    row.dataset.fileId = file.file_id;
+
+                    const values = [
+                        `📄 ${file.filename}`,
+                        file.department || 'Unknown',
+                        file.classification || 'Unknown',
+                        file.clearance || 'Unknown',
+                        file.owner || 'Unknown'
+                    ];
+
+                    values.forEach((value, index) => {
+                        const cell = document.createElement('td');
+                        cell.textContent = value;
+
+                        if (index === 2 || index === 3) {
+                            const tag = document.createElement('span');
+                            tag.className = `tag ${String(value).toLowerCase()}`;
+                            tag.textContent = value;
+                            cell.replaceChildren(tag);
+                        }
+
+                        row.appendChild(cell);
+                    });
+
+                    const actions = document.createElement('td');
+                    const button = document.createElement('button');
+
+                    button.type = 'button';
+                    button.textContent = 'Download';
+                    button.className = 'btn-primary';
+
+                    actions.appendChild(button);
+                    row.appendChild(actions);
+                    tableBody.appendChild(row);
+                });
+
+            } catch (error) {
+                console.error('File loading error:', error);
+
+                tableBody.innerHTML = `
+            <tr>
+                <td colspan="6">Could not load files: ${error.message}</td>
+            </tr>
+        `;
+            }
+        }
+        // Render File Table
+
     }
+
 
     // 4. Render Departments Grid
     const deptGrid = document.getElementById('departments-grid');
@@ -173,22 +304,114 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // 5. Render Audit Logs Table
-    const auditBody = document.getElementById('audit-table-body');
-    if (auditBody && mockData.auditLogs) {
-        mockData.auditLogs.forEach(log => {
-            const resultClass = log.result === "Success" ? "low" : "high"; // low = Green, high = Red in our CSS
+    // Render real audit logs from MySQL through Flask
+    async function loadAuditLogs() {
+        const auditBody = document.getElementById('audit-table-body');
 
-            auditBody.innerHTML += `
-                    <tr>
-                        <td style="color: var(--text-secondary);">#${log.log_id}</td>
-                        <td>${log.time}</td>
-                        <td style="font-weight: 500;">${log.actor}</td>
-                        <td>${log.action}</td>
-                        <td><span class="tag ${resultClass}">${log.result}</span></td>
-                    </tr>
-                `;
-        });
+        if (!auditBody) return;
+
+        auditBody.innerHTML = `
+        <tr>
+            <td colspan="5">Loading audit logs...</td>
+        </tr>
+    `;
+
+        try {
+            const response = await fetch('/api/audit-logs', {
+                method: 'GET',
+                credentials: 'same-origin'
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || data.status !== 'success') {
+                throw new Error(data.message || 'Unable to load audit logs');
+            }
+
+            auditBody.innerHTML = '';
+
+            if (data.logs.length === 0) {
+                auditBody.innerHTML = `
+                <tr>
+                    <td colspan="5">No audit logs found.</td>
+                </tr>
+            `;
+                return;
+            }
+
+            data.logs.forEach(log => {
+                const row = document.createElement('tr');
+
+                const rawTime = log.created_at;
+                const date = rawTime
+                    ? new Date(rawTime.replace(' ', 'T') + '+05:30')
+                    : new Date(NaN);
+
+                const timestamp = Number.isNaN(date.getTime())
+                    ? rawTime
+                    : date.toLocaleString('en-IN', {
+                        timeZone: 'Asia/Kolkata',
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                        hour12: true
+                    });
+                const result = String(log.result || '').toUpperCase();
+                const resultClass =
+                    ['SUCCESS', 'SUCCEEDED'].includes(result) ? 'low' : 'high';
+
+                const cells = [
+                    `#${log.log_id}`,
+                    timestamp,
+                    log.actor || 'Unknown user',
+                    log.details || log.action || 'System event',
+                    result
+                ];
+
+                cells.forEach((value, index) => {
+                    const cell = document.createElement('td');
+
+                    if (index === 0) {
+                        cell.style.color = 'var(--text-secondary)';
+                    }
+
+                    if (index === 2) {
+                        cell.style.fontWeight = '500';
+                    }
+
+                    if (index === 4) {
+                        const tag = document.createElement('span');
+                        tag.className = `tag ${resultClass}`;
+                        tag.textContent = value;
+                        cell.appendChild(tag);
+                    } else {
+                        cell.textContent = value;
+                    }
+
+                    row.appendChild(cell);
+                });
+
+                auditBody.appendChild(row);
+            });
+
+        } catch (error) {
+            console.error('Audit logs error:', error);
+
+            auditBody.innerHTML = `
+            <tr>
+                <td colspan="5">
+                    Could not load audit logs. Please refresh and try again.
+                </td>
+            </tr>
+        `;
+        }
     }
+
+    // Load logs when the audit table exists on the page
+    loadAuditLogs();
 
 
 
@@ -399,6 +622,21 @@ document.addEventListener("DOMContentLoaded", () => {
         if (clickedLink) {
             clickedLink.closest('li')?.classList.add('active');
         }
+
+        // Load files whenever the Files section is opened
+        if (targetId === 'view-files') {
+            loadFiles();
+        }
+
+        // Load audit logs whenever Audit Logs is opened
+        if (targetId === 'view-audit-logs') {
+            loadAuditLogs();
+        }
+
+        // Load MAC policies whenever MAC Policies is opened
+        if (targetId === 'mac-policies-section') {
+            loadMacPolicies();
+        }
     }
 
     // Use event delegation so dynamically added navigation links work too
@@ -422,11 +660,9 @@ document.addEventListener("DOMContentLoaded", () => {
     showSection('view-dashboard', nav?.querySelector(
         'a[data-target="view-dashboard"]'
     ));
+    loadFiles();
 
-
-    // ==========================================
-    // 6. MODAL HANDLING (Upload & Share)
-    // ==========================================
+    // MODAL HANDLING (Upload & Share)
     const uploadModal = document.getElementById('upload-modal');
     const shareModal = document.getElementById('share-modal');
 
