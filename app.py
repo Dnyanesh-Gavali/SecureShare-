@@ -3,9 +3,12 @@ import os
 from datetime import timedelta
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request, session
+from flask import Flask, jsonify, request, session, render_template
 from mysql.connector import Error
 from werkzeug.security import check_password_hash
+from datetime import datetime, timedelta
+from pathlib import Path
+from flask import send_file
 
 from db import get_connection
 
@@ -512,6 +515,432 @@ def delete_mac_policy(policy_id):
         if conn is not None and conn.is_connected():
             conn.close()
 
+@app.route("/login")
+def login_page():
+    return render_template("login.html")
+
+@app.route("/dashboard")
+def dashboard():
+    if "user_id" not in session:
+        return render_template("login.html")
+
+    return render_template("index.html")
+
+
+
+@app.route("/api/files/<int:file_id>/permissions", methods=["GET"])
+def list_file_permissions(file_id):
+    user_id = session.get("user_id")
+
+    if user_id is None:
+        return jsonify({"status": "error", "message": "Authentication required"}), 401
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute(
+            "SELECT owner_id FROM files WHERE file_id = %s",
+            (file_id,)
+        )
+        file_record = cursor.fetchone()
+
+        if file_record is None:
+            return jsonify({"status": "error", "message": "File not found"}), 404
+
+        if user_id != file_record["owner_id"] and not is_admin(cursor, user_id):
+            return jsonify({"status": "error", "message": "Only the file owner or an administrator can manage permissions"}), 403
+
+        cursor.execute(
+            """
+            SELECT p.permission_id, p.file_id, p.grantee_user_id,
+                   u.full_name AS grantee_name, u.email AS grantee_email,
+                   p.permission_type, p.granted_by, p.granted_at, p.expires_at
+            FROM file_permissions p
+            JOIN users u ON u.user_id = p.grantee_user_id
+            WHERE p.file_id = %s
+            ORDER BY p.permission_id
+            """,
+            (file_id,)
+        )
+
+        return jsonify({
+            "status": "success",
+            "permissions": cursor.fetchall()
+        }), 200
+
+    except Error:
+        app.logger.exception("Failed to list file permissions")
+        return jsonify({"status": "error", "message": "Could not retrieve permissions"}), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+
+@app.route("/api/files/<int:file_id>/permissions", methods=["POST"])
+def grant_file_permission(file_id):
+    user_id = session.get("user_id")
+
+    if user_id is None:
+        return jsonify({"status": "error", "message": "Authentication required"}), 401
+
+    data = request.get_json(silent=True) or {}
+    email = data.get("email", "")
+    permission_type = data.get("permission_type", "")
+    expires_at = data.get("expires_at")
+
+    if not isinstance(email, str) or not isinstance(permission_type, str):
+        return jsonify({"status": "error", "message": "Invalid input"}), 400
+
+    email = email.strip().lower()
+    permission_type = permission_type.strip().upper()
+
+    if not email or permission_type not in {"VIEW", "DOWNLOAD", "EDIT", "SHARE"}:
+        return jsonify({"status": "error", "message": "Enter a valid email and permission type"}), 400
+
+    expiry_value = None
+
+    if expires_at:
+        try:
+            expiry_value = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+            if expiry_value.tzinfo is not None:
+                expiry_value = expiry_value.astimezone().replace(tzinfo=None)
+            if expiry_value <= datetime.now():
+                return jsonify({"status": "error", "message": "Expiry must be in the future"}), 400
+        except (ValueError, AttributeError):
+            return jsonify({"status": "error", "message": "Invalid expiry date"}), 400
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT file_id, owner_id, department_id, classification_level
+            FROM files
+            WHERE file_id = %s
+            """,
+            (file_id,)
+        )
+        file_record = cursor.fetchone()
+
+        if file_record is None:
+            return jsonify({"status": "error", "message": "File not found"}), 404
+
+        if user_id != file_record["owner_id"] and not is_admin(cursor, user_id):
+            return jsonify({"status": "error", "message": "Only the file owner or an administrator can grant permissions"}), 403
+
+        cursor.execute(
+            """
+            SELECT user_id, department_id, clearance_level, status
+            FROM users
+            WHERE email = %s
+            """,
+            (email,)
+        )
+        recipient = cursor.fetchone()
+
+        if recipient is None or recipient["status"].lower() != "active":
+            return jsonify({"status": "error", "message": "Recipient not found or inactive"}), 404
+
+        if recipient["user_id"] == file_record["owner_id"]:
+            return jsonify({"status": "error", "message": "The file owner already has owner access"}), 400
+
+        if recipient["clearance_level"] < file_record["classification_level"]:
+            return jsonify({"status": "error", "message": "MAC denied: recipient clearance is insufficient"}), 403
+
+        cursor.execute(
+            """
+            SELECT policy_id
+            FROM department_policies
+            WHERE file_department_id = %s
+              AND blocked_department_id = %s
+            LIMIT 1
+            """,
+            (file_record["department_id"], recipient["department_id"])
+        )
+
+        if cursor.fetchone():
+            return jsonify({"status": "error", "message": "MAC denied: department policy blocks this recipient"}), 403
+
+        cursor.execute(
+            """
+            SELECT permission_id
+            FROM file_permissions
+            WHERE file_id = %s
+              AND grantee_user_id = %s
+              AND permission_type = %s
+            """,
+            (file_id, recipient["user_id"], permission_type)
+        )
+
+        if cursor.fetchone():
+            return jsonify({"status": "error", "message": "This permission already exists"}), 409
+
+        cursor.execute(
+            """
+            INSERT INTO file_permissions
+                (file_id, grantee_user_id, permission_type, granted_by, expires_at)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (file_id, recipient["user_id"], permission_type, user_id, expiry_value)
+        )
+
+        permission_id = cursor.lastrowid
+
+        cursor.execute(
+            """
+            INSERT INTO audit_logs (actor_id, file_id, action, result, details)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                user_id, file_id, "DAC_PERMISSION_GRANTED", "SUCCESS",
+                f"{permission_type} granted to {email}; permission ID {permission_id}"
+            )
+        )
+
+        conn.commit()
+
+        return jsonify({
+            "status": "success",
+            "message": "Permission granted",
+            "permission_id": permission_id
+        }), 201
+
+    except Error:
+        if conn is not None:
+            conn.rollback()
+        app.logger.exception("Failed to grant file permission")
+        return jsonify({"status": "error", "message": "Could not grant permission"}), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+
+@app.route("/api/files/<int:file_id>/permissions/<int:permission_id>", methods=["DELETE"])
+def revoke_file_permission(file_id, permission_id):
+    user_id = session.get("user_id")
+
+    if user_id is None:
+        return jsonify({"status": "error", "message": "Authentication required"}), 401
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute(
+            "SELECT owner_id FROM files WHERE file_id = %s",
+            (file_id,)
+        )
+        file_record = cursor.fetchone()
+
+        if file_record is None:
+            return jsonify({"status": "error", "message": "File not found"}), 404
+
+        if user_id != file_record["owner_id"] and not is_admin(cursor, user_id):
+            return jsonify({"status": "error", "message": "Only the file owner or an administrator can revoke permissions"}), 403
+
+        cursor.execute(
+            """
+            SELECT permission_type, grantee_user_id
+            FROM file_permissions
+            WHERE permission_id = %s AND file_id = %s
+            """,
+            (permission_id, file_id)
+        )
+        permission = cursor.fetchone()
+
+        if permission is None:
+            return jsonify({"status": "error", "message": "Permission not found"}), 404
+
+        cursor.execute(
+            """
+            DELETE FROM file_permissions
+            WHERE permission_id = %s AND file_id = %s
+            """,
+            (permission_id, file_id)
+        )
+
+        cursor.execute(
+            """
+            INSERT INTO audit_logs (actor_id, file_id, action, result, details)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                user_id, file_id, "DAC_PERMISSION_REVOKED", "SUCCESS",
+                f"Revoked {permission['permission_type']} from user ID {permission['grantee_user_id']}; permission ID {permission_id}"
+            )
+        )
+
+        conn.commit()
+
+        return jsonify({
+            "status": "success",
+            "message": "Permission revoked"
+        }), 200
+
+    except Error:
+        if conn is not None:
+            conn.rollback()
+        app.logger.exception("Failed to revoke file permission")
+        return jsonify({"status": "error", "message": "Could not revoke permission"}), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+
+@app.route("/api/files/<int:file_id>/download", methods=["GET"])
+def download_file(file_id):
+    user_id = session.get("user_id")
+
+    if user_id is None:
+        return jsonify({
+            "status": "error",
+            "message": "Authentication required"
+        }), 401
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute("""
+            SELECT f.file_id, f.filename, f.owner_id,
+                   f.department_id, f.classification_level,
+                   f.storage_path, u.department_id AS user_department,
+                   u.clearance_level, u.status
+            FROM files f
+            JOIN users u ON u.user_id = %s
+            WHERE f.file_id = %s
+        """, (user_id, file_id))
+
+        record = cursor.fetchone()
+
+        if record is None or str(record["status"]).lower() != "active":
+            return jsonify({
+                "status": "error",
+                "message": "File or active user not found"
+            }), 404
+
+        # MAC: clearance must meet file classification.
+        if record["clearance_level"] < record["classification_level"]:
+            return jsonify({
+                "status": "error",
+                "message": "MAC denied: insufficient clearance"
+            }), 403
+
+        # MAC: enforce department restrictions.
+        cursor.execute("""
+            SELECT 1
+            FROM department_policies
+            WHERE file_department_id = %s
+              AND blocked_department_id = %s
+            LIMIT 1
+        """, (record["department_id"], record["user_department"]))
+
+        if cursor.fetchone():
+            return jsonify({
+                "status": "error",
+                "message": "MAC denied: department policy blocks access"
+            }), 403
+
+        # DAC: owner or explicit DOWNLOAD permission.
+        allowed = user_id == record["owner_id"]
+
+        if not allowed:
+            cursor.execute("""
+                SELECT 1
+                FROM file_permissions
+                WHERE file_id = %s
+                  AND grantee_user_id = %s
+                  AND permission_type = 'DOWNLOAD'
+                  AND (expires_at IS NULL OR expires_at > NOW())
+                LIMIT 1
+            """, (file_id, user_id))
+
+            allowed = cursor.fetchone() is not None
+
+        if not allowed:
+            cursor.execute("""
+                INSERT INTO audit_logs
+                    (actor_id, file_id, action, result, details)
+                VALUES (%s, %s, 'FILE_DOWNLOAD', 'DENIED',
+                        'No valid DOWNLOAD permission')
+            """, (user_id, file_id))
+            conn.commit()
+
+            return jsonify({
+                "status": "error",
+                "message": "DAC denied: download permission required"
+            }), 403
+
+        # Only serve files located inside the storage directory.
+        storage_root = Path(app.root_path, "storage").resolve()
+        file_path = (Path(app.root_path) /
+                     record["storage_path"]).resolve()
+
+        if not file_path.is_relative_to(storage_root):
+            return jsonify({
+                "status": "error",
+                "message": "Invalid storage path"
+            }), 400
+
+        if not file_path.is_file():
+            return jsonify({
+                "status": "error",
+                "message": "Stored file not found"
+            }), 404
+
+        cursor.execute("""
+            INSERT INTO audit_logs
+                (actor_id, file_id, action, result, details)
+            VALUES (%s, %s, 'FILE_DOWNLOAD', 'SUCCESS',
+                    'Authorized file download')
+        """, (user_id, file_id))
+        conn.commit()
+
+        return send_file(
+            file_path,
+            as_attachment=True,
+            download_name=record["filename"]
+        )
+
+    except Error:
+        if conn is not None:
+            conn.rollback()
+
+        app.logger.exception("File download failed")
+        return jsonify({
+            "status": "error",
+            "message": "Could not process download"
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        if conn is not None and conn.is_connected():
+            conn.close()
 
 if __name__ == "__main__":
     app.run(debug=True)

@@ -23,9 +23,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 3000);
     }
 
-    // ==========================================
     // 1. AUTHENTICATION PAGES (Login & Register)
-    // ==========================================
 
     const registerForm = document.getElementById('register-form');
     if (registerForm) {
@@ -53,29 +51,47 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+
     const loginForm = document.getElementById('login-form');
+
     if (loginForm) {
-        loginForm.addEventListener('submit', (e) => {
+        loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
 
-            const email = document.getElementById('email').value;
+            const email = document.getElementById('email').value.trim();
             const password = document.getElementById('password').value;
 
-            const users = JSON.parse(localStorage.getItem('secureShareUsers')) || [];
-            const validUser = users.find(user => user.email === email && user.password === password);
+            try {
+                const response = await fetch('http://127.0.0.1:5000/api/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    credentials: 'include',
+                    body: JSON.stringify({ email, password })
+                });
 
-            if (validUser) {
-                localStorage.setItem('currentUser', JSON.stringify(validUser));
-                window.location.href = 'index.html';
-            } else {
-                showToast("Invalid email or password. Please try again.", true);
+                const data = await response.json();
+
+                if (response.ok) {
+                    localStorage.setItem('currentUser', JSON.stringify({
+                        name: data.user.full_name,
+                        email: data.user.email,
+                        department: data.user.department_id,
+                        user_id: data.user.user_id
+                    }));
+
+                    window.location.href = './dashboard';
+                } else {
+                    showToast(data.message || 'Login failed', true);
+                }
+            } catch (error) {
+                showToast('Cannot connect to Flask. Make sure app.py is running.', true);
             }
         });
     }
 
-    // ==========================================
-    // 2. DASHBOARD PAGE (Index)
-    // ==========================================
+    // DASHBOARD PAGE (Index)
 
     const tableBody = document.getElementById('file-table-body');
     if (tableBody) {
@@ -100,15 +116,23 @@ document.addEventListener("DOMContentLoaded", () => {
                 </div>
             `;
             // Attach event listener to the logout button
-            document.getElementById('logout-btn').addEventListener('click', () => {
-                localStorage.removeItem('currentUser');
-                window.location.href = 'login.html';
+            document.getElementById('logout-btn').addEventListener('click', async () => {
+                try {
+                    await fetch('/api/logout', {
+                        method: 'POST',
+                        credentials: 'same-origin'
+                    });
+                } finally {
+                    localStorage.removeItem('currentUser');
+                    window.location.href = '/login';
+                }
             });
         }
 
         // Render File Table
         mockData.files.forEach(file => {
             const row = document.createElement('tr');
+            row.dataset.fileId = file.file_id;
 
             // Determine tag class based on classification
             const tagClass = file.classification.toLowerCase();
@@ -166,37 +190,246 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // ==========================================
-    // 3. SPA ROUTING (Sidebar Navigation)
-    // ==========================================
-    const navLinks = document.querySelectorAll('#sidebar-nav li a');
-    const viewSections = document.querySelectorAll('.view-section');
 
-    navLinks.forEach(link => {
-        link.addEventListener('click', (e) => {
-            e.preventDefault(); // Prevent page reload
 
-            // 1. Remove active state from all sidebar links
-            document.querySelectorAll('#sidebar-nav li').forEach(li => li.classList.remove('active'));
+    const macNav = document.createElement('li');
+    macNav.innerHTML = '<a href="#" data-target="mac-policies-section">MAC Policies</a>';
+    document.getElementById('sidebar-nav')?.appendChild(macNav);
 
-            // 2. Add active state to the clicked link's parent <li>
-            e.target.parentElement.classList.add('active');
+    const macSection = document.createElement('section');
+    macSection.id = 'mac-policies-section';
+    macSection.className = 'view-section';
+    macSection.innerHTML = `
+    <h1>MAC Policy Management</h1>
+    <p style="color:var(--text-secondary);margin-bottom:24px">
+        Create and remove mandatory department access restrictions.
+    </p>
 
-            // 3. Hide all view sections
-            viewSections.forEach(section => section.classList.remove('active'));
+    <div class="metric-card" style="margin-bottom:24px">
+        <h3>Create MAC Policy</h3>
+        <form id="mac-policy-form">
+            <label for="mac-file-dept">Department owning the files</label>
+            <select id="mac-file-dept" required>
+                <option value="4">HR</option>
+                <option value="5">Engineering</option>
+                <option value="6">Finance</option>
+            </select>
 
-            // 4. Show the targeted view section
-            const targetId = e.target.getAttribute('data-target');
-            document.getElementById(targetId).classList.add('active');
-        });
+            <label for="mac-blocked-dept" style="display:block;margin-top:16px">
+                Department to block
+            </label>
+            <select id="mac-blocked-dept" required>
+                <option value="5">Engineering</option>
+                <option value="4">HR</option>
+                <option value="6">Finance</option>
+            </select>
+
+            <label for="mac-reason" style="display:block;margin-top:16px">
+                Reason
+            </label>
+            <input id="mac-reason" type="text" maxlength="500"
+                   placeholder="Enter the policy reason" required
+                   style="width:100%;margin:8px 0 16px;padding:12px">
+
+            <button type="submit" class="btn-primary">Create Policy</button>
+        </form>
+    </div>
+
+    <div class="metric-card">
+        <h3>Existing MAC Policies</h3>
+        <p id="mac-policy-message">Loading policies...</p>
+        <div style="overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse">
+                <thead>
+                    <tr>
+                        <th>File Department</th>
+                        <th>Blocked Department</th>
+                        <th>Reason</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="mac-policy-table"></tbody>
+            </table>
+        </div>
+    </div>
+`;
+    document.querySelector('main')?.appendChild(macSection);
+
+    const macPolicyTable = document.getElementById('mac-policy-table');
+    const macPolicyMessage = document.getElementById('mac-policy-message');
+
+    async function loadMacPolicies() {
+        macPolicyMessage.textContent = 'Loading policies...';
+
+        try {
+            const response = await fetch('/api/mac/policies', {
+                credentials: 'same-origin'
+            });
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || 'Unable to load policies');
+            }
+
+            macPolicyTable.replaceChildren();
+
+            if (data.policies.length === 0) {
+                macPolicyMessage.textContent = 'No MAC policies created yet.';
+                return;
+            }
+
+            macPolicyMessage.textContent = '';
+
+            data.policies.forEach(policy => {
+                const row = document.createElement('tr');
+
+                for (const value of [
+                    policy.file_department,
+                    policy.blocked_department,
+                    policy.reason
+                ]) {
+                    const cell = document.createElement('td');
+                    cell.textContent = value;
+                    cell.style.padding = '12px';
+                    row.appendChild(cell);
+                }
+
+                const actionCell = document.createElement('td');
+                const deleteButton = document.createElement('button');
+                deleteButton.textContent = 'Delete';
+                deleteButton.type = 'button';
+                deleteButton.addEventListener('click', async () => {
+                    if (!confirm('Delete this MAC policy?')) return;
+
+                    try {
+                        const result = await fetch(
+                            `/api/mac/policies/${policy.policy_id}`,
+                            {
+                                method: 'DELETE',
+                                credentials: 'same-origin'
+                            }
+                        );
+                        const resultData = await result.json();
+
+                        if (!result.ok) {
+                            throw new Error(resultData.message || 'Delete failed');
+                        }
+
+                        showToast('MAC policy deleted');
+                        await loadMacPolicies();
+                    } catch (error) {
+                        showToast(error.message, true);
+                    }
+                });
+
+                actionCell.appendChild(deleteButton);
+                row.appendChild(actionCell);
+                macPolicyTable.appendChild(row);
+            });
+        } catch (error) {
+            macPolicyMessage.textContent = error.message;
+        }
+    }
+
+    document.getElementById('mac-policy-form').addEventListener('submit', async event => {
+        event.preventDefault();
+
+        const fileDepartment = document.getElementById('mac-file-dept').value;
+        const blockedDepartment = document.getElementById('mac-blocked-dept').value;
+        const reason = document.getElementById('mac-reason').value.trim();
+
+        if (fileDepartment === blockedDepartment) {
+            showToast('A department cannot block itself', true);
+            return;
+        }
+
+        try {
+            const response = await fetch('/api/mac/policies', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({
+                    file_department_id: Number(fileDepartment),
+                    blocked_department_id: Number(blockedDepartment),
+                    reason
+                })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || 'Could not create policy');
+            }
+
+            showToast('MAC policy created successfully');
+            event.target.reset();
+            await loadMacPolicies();
+        } catch (error) {
+            showToast(error.message, true);
+        }
     });
+
+
+    // 3. SPA ROUTING (Sidebar Navigation)
+    const nav = document.getElementById('sidebar-nav');
+
+    function showSection(targetId, clickedLink) {
+        const targetSection = document.getElementById(targetId);
+
+        if (!targetSection) {
+            console.error(`Section not found: ${targetId}`);
+            return;
+        }
+
+        // Hide every view and remove its active state
+        document.querySelectorAll('.view-section').forEach(section => {
+            section.classList.remove('active');
+            section.style.display = 'none';
+        });
+
+        // Show the selected view
+        targetSection.classList.add('active');
+        targetSection.style.display = 'block';
+
+        // Update sidebar highlighting
+        nav.querySelectorAll('li').forEach(item => {
+            item.classList.remove('active');
+        });
+
+        if (clickedLink) {
+            clickedLink.closest('li')?.classList.add('active');
+        }
+    }
+
+    // Use event delegation so dynamically added navigation links work too
+    nav?.addEventListener('click', event => {
+        const link = event.target.closest('a[data-target]');
+
+        if (!link || !nav.contains(link)) return;
+
+        event.preventDefault();
+        showSection(link.dataset.target, link);
+
+        // Load MAC policies only when that page is opened
+        if (link.dataset.target === 'mac-policies-section') {
+            if (typeof loadMacPolicies === 'function') {
+                loadMacPolicies();
+            }
+        }
+    });
+
+    // Ensure the dashboard is visible initially
+    showSection('view-dashboard', nav?.querySelector(
+        'a[data-target="view-dashboard"]'
+    ));
+
 
     // ==========================================
     // 6. MODAL HANDLING (Upload & Share)
     // ==========================================
     const uploadModal = document.getElementById('upload-modal');
     const shareModal = document.getElementById('share-modal');
-    
+
     // Open Upload Modal
     const uploadBtn = document.getElementById('upload-btn');
     if (uploadBtn) {
@@ -206,17 +439,63 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // Open Share Modal (Event delegation for dynamically generated buttons)
+
+    // Open Share Modal and handle secure downloads
     if (tableBody) {
-        tableBody.addEventListener('click', (e) => {
-            if (e.target.innerText === 'Share') {
+        tableBody.addEventListener('click', async (e) => {
+            const button = e.target.closest('button');
+            if (!button) return;
+
+            const row = button.closest('tr');
+            if (!row) return;
+
+            if (button.innerText.trim() === 'Share') {
                 shareModal.classList.add('active');
-                // You could extract the filename here to show in the modal
+                return;
             }
-            if (e.target.innerText === 'Download') {
-                showToast("Initiating secure download...", false);
+
+
+            if (button.innerText.trim() === 'Download') {
+                const fileId = row.dataset.fileId;
+
+                if (!fileId) {
+                    showToast('File ID is missing from this row.', true);
+                    return;
+                }
+
+                try {
+                    const response = await fetch(
+                        `/api/files/${fileId}/download`,
+                        { credentials: 'same-origin' }
+                    );
+
+                    if (!response.ok) {
+                        const error = await response.json();
+                        throw new Error(error.message || 'Download failed');
+                    }
+
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+
+                    link.href = url;
+                    link.download = row.querySelector('td')?.textContent
+                        .replace('📄', '').trim() || 'download';
+
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    URL.revokeObjectURL(url);
+
+                    showToast('File downloaded successfully.');
+                } catch (error) {
+                    showToast(error.message, true);
+                }
             }
+
         });
     }
+
 
     // Close Modals
     document.getElementById('close-upload')?.addEventListener('click', () => uploadModal.classList.remove('active'));

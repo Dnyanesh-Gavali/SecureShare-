@@ -406,3 +406,63 @@ input[type="file"] {
     text-align: center;
     cursor: pointer;
 }
+
+
+
+#dac-section h1 {
+    font-size: 30px;
+    margin-bottom: 10px;
+}
+
+#dac-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 20px;
+}
+
+#dac-form label {
+    font-weight: 600;
+}
+
+#dac-form input,
+#dac-form select {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    font-size: 14px;
+}
+
+#dac-form button {
+    margin-top: 10px;
+    padding: 14px;
+    border: none;
+    border-radius: 8px;
+    background: #087bff;
+    color: white;
+    cursor: pointer;
+}
+
+.dac-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 20px;
+}
+
+.dac-table th,
+.dac-table td {
+    padding: 14px;
+    text-align: left;
+    border-bottom: 1px solid #eee;
+}
+
+.dac-revoke {
+    padding: 8px 14px;
+    border: none;
+    border-radius: 6px;
+    background: #fee2e2;
+    color: #dc2626;
+    cursor: pointer;
+}
+
