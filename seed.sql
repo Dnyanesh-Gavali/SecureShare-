@@ -127,3 +127,5 @@ use corporate_file_portal;
 -- FROM files f
 -- JOIN departments d
 --     ON f.department_id = d.department_id;
+
+select * from users;

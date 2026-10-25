@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard | Secure-Share</title>
+    <link rel="stylesheet" href="../static/style.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Sidebar Navigation -->
+        <nav class="sidebar">
+            <div class="brand-header">
+                <span class="shield-icon">🛡️</span>
+                <h2>Secure-Share</h2>
+            </div>
+            <ul class="nav-links" id="sidebar-nav">
+                <li class="active"><a href="#" data-target="view-dashboard">Dashboard</a></li>
+                <li><a href="#" data-target="view-departments">Departments</a></li>
+                <li><a href="#" data-target="view-permissions">Permissions</a></li>
+                <li><a href="#" data-target="view-audit">Audit Logs</a></li>
+            </ul>
+            <div class="user-profile" id="current-user-display">
+                <!-- Injected via JS -->
+            </div>
+        </nav>
+
+        <!-- Main Content -->
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="topbar">
+                <div class="search-bar">
+                    <input type="text" placeholder="Search files, departments...">
+                </div>
+                <div class="header-actions">
+                    <button class="btn-primary" id="upload-btn">Upload File</button>
+                </div>
+            </header>
+
+            <!-- 1. DASHBOARD VIEW (Default Active) -->
+            <div id="view-dashboard" class="view-section active">
+                <div class="content-header">
+                    <h1>Secure File Portal Dashboard</h1>
+                    <p>Corporate Data & Access Management</p>
+                </div>
+                <!-- Metrics -->
+                <section class="metrics-grid">
+                    <div class="metric-card">
+                        <p>Total Files</p>
+                        <h3 id="metric-files">--</h3>
+                    </div>
+                    <div class="metric-card">
+                        <p>Active Users</p>
+                        <h3 id="metric-users">--</h3>
+                    </div>
+                    <div class="metric-card">
+                        <p>Permissions Granted</p>
+                        <h3 id="metric-perms">--</h3>
+                    </div>
+                </section>
+                <!-- File Explorer -->
+                <section class="file-explorer">
+                    <h2>File Explorer</h2>
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Filename</th>
+                                <th>Department</th>
+                                <th>Classification</th>
+                                <th>Clearance</th>
+                                <th>Owner</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="file-table-body">
+                            <!-- Rows injected via JS -->
+                        </tbody>
+                    </table>
+                </section>
+            </div>
+
+
+            <!-- 3. DEPARTMENTS VIEW -->
+            <div id="view-departments" class="view-section">
+                <div class="content-header">
+                    <h1>Department Policies</h1>
+                    <p>Mandatory Access Control (MAC) Rules.</p>
+                </div>
+                <div class="metrics-grid" id="departments-grid">
+                    <!-- Cards injected via JS -->
+                </div>
+            </div>
+            
+            <!-- 4. PERMISSIONS VIEW -->
+            <div id="view-permissions" class="view-section">
+                <div class="content-header">
+                    <h1>Access Management</h1>
+                    <p>Discretionary Access Control (DAC) Grants.</p>
+                </div>
+                <!-- Future permissions table goes here -->
+            </div>
+
+            <!-- 5. AUDIT LOGS VIEW -->
+            <div id="view-audit" class="view-section">
+                <div class="content-header">
+                    <h1>Security Audit Logs</h1>
+                    <p>System events and access attempts.</p>
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Log ID</th>
+                            <th>Timestamp</th>
+                            <th>Actor (User)</th>
+                            <th>Action Performed</th>
+                            <th>Result</th>
+                        </tr>
+                    </thead>
+                    <tbody id="audit-table-body">
+                        <!-- Rows injected via JS -->
+                    </tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+
+    <!-- MODALS (Hidden by default)                 -->
+    <!-- Upload File Modal -->
+    <div id="upload-modal" class="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2>Upload Secure File</h2>
+                <button class="close-btn" id="close-upload">&times;</button>
+            </div>
+            <form id="upload-form">
+                <div class="input-group">
+                    <label>Select File</label>
+                    <input type="file" id="file-input" required>
+                </div>
+                <div class="input-group">
+                    <label>Target Department</label>
+                    <select id="upload-dept" required>
+                        <option value="HR">HR</option>
+                        <option value="Engineering">Engineering</option>
+                        <option value="Finance">Finance</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <label>Classification Level</label>
+                    <select id="upload-class" required>
+                        <option value="LOW">Level 1 (Low)</option>
+                        <option value="MEDIUM">Level 2 (Medium)</option>
+                        <option value="HIGH">Level 3 (High)</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn-primary" style="margin-top: 10px;">Encrypt & Upload</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Share / DAC Permissions Modal -->
+    <div id="share-modal" class="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2>Grant File Access</h2>
+                <button class="close-btn" id="close-share">&times;</button>
+            </div>
+            <p style="color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 1rem;">Discretionary Access Control (DAC) overrides.</p>
+            <form id="share-form">
+                <div class="input-group">
+                    <label>Grantee Email</label>
+                    <input type="email" id="share-email" placeholder="user@company.com" required>
+                </div>
+                <div class="input-group">
+                    <label>Permission Level</label>
+                    <select id="share-perm" required>
+                        <option value="view">View Only</option>
+                        <option value="download">View & Download</option>
+                        <option value="edit">Edit / Modify</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn-primary" style="margin-top: 10px;">Grant Access</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="../static/mockData.js"></script>
+    <script src="../static/script.js"></script>
+    <script src="{{ url_for('static', filename='dac.js') }}"></script>
+</body>
+</html>
