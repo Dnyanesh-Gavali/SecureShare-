@@ -159,7 +159,61 @@ document.addEventListener("DOMContentLoaded", () => {
                 shareButton.textContent = 'Share';
                 shareButton.className = 'file-share-btn';
 
-                actions.append(downloadButton, shareButton);
+
+                const deleteButton = document.createElement('button');
+                deleteButton.textContent = 'Delete';
+                deleteButton.type = 'button';
+
+                deleteButton.style.cssText =
+                    'background:#dc2626;border:none;color:white;' +
+                    'padding:6px 12px;border-radius:6px;cursor:pointer;' +
+                    'margin-left:8px;';
+
+                deleteButton.addEventListener('click', async () => {
+                    const fileId = row.dataset.fileId;
+
+                    if (!fileId) {
+                        showToast('Missing file ID.', true);
+                        return;
+                    }
+
+                    if (!confirm(`Are you sure you want to delete "${file.filename}"?`)) {
+                        return;
+                    }
+
+                    try {
+                        deleteButton.disabled = true;
+                        deleteButton.textContent = 'Deleting...';
+
+                        const response = await fetch(
+                            `/api/files/${fileId}/delete`,
+                            {
+                                method: 'DELETE',
+                                credentials: 'same-origin'
+                            }
+                        );
+
+                        const result = await response.json();
+
+                        if (!response.ok) {
+                            throw new Error(result.message || 'Deletion failed');
+                        }
+
+                        showToast('File deleted successfully.', false);
+                        await loadFiles();
+
+                        if (typeof loadDashboardStats === 'function') {
+                            await loadDashboardStats();
+                        }
+
+                    } catch (error) {
+                        showToast(error.message || 'Could not delete file.', true);
+                        deleteButton.disabled = false;
+                        deleteButton.textContent = 'Delete';
+                    }
+                });
+
+                actions.append(downloadButton, shareButton, deleteButton);
                 row.appendChild(actions);
                 tableBody.appendChild(row);
             });
@@ -170,12 +224,38 @@ document.addEventListener("DOMContentLoaded", () => {
                 '<tr><td colspan="6">Could not load files. Check the console.</td></tr>';
         }
     }
+
+     async function loadDashboardStats() {
+            try {
+                const response = await fetch('/api/dashboard/stats', {
+                    credentials: 'same-origin'
+                });
+
+                const data = await response.json();
+
+                if (!response.ok || data.status !== 'success') {
+                    throw new Error(data.message || 'Could not load dashboard stats');
+                }
+
+                document.getElementById('metric-files').textContent =
+                    data.stats.total_files;
+
+                document.getElementById('metric-users').textContent =
+                    data.stats.active_users;
+
+                document.getElementById('metric-perms').textContent =
+                    data.stats.permissions_granted;
+
+            } catch (error) {
+                console.error('Dashboard statistics error:', error);
+                showToast('Could not load dashboard statistics.', true);
+            }
+        }
+
     if (tableBody) {
         // Populate Metrics
-        document.getElementById('metric-files').textContent = mockData.stats.totalFiles;
-        document.getElementById('metric-users').textContent = mockData.stats.activeUsers;
-        document.getElementById('metric-perms').textContent = mockData.stats.permissionsGranted;
 
+       
         // Retrieve the logged-in user from localStorage, fallback to mockData if directly opening page
         const activeUser = JSON.parse(localStorage.getItem('currentUser')) || mockData.currentUser;
 
@@ -661,6 +741,7 @@ document.addEventListener("DOMContentLoaded", () => {
         'a[data-target="view-dashboard"]'
     ));
     loadFiles();
+    loadDashboardStats();
 
     // MODAL HANDLING (Upload & Share)
     const uploadModal = document.getElementById('upload-modal');
@@ -744,16 +825,75 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     // Handle Upload Submission
+
     const uploadForm = document.getElementById('upload-form');
+
     if (uploadForm) {
-        uploadForm.addEventListener('submit', (e) => {
-            e.preventDefault();
-            // In reality, this would use fetch() with FormData
-            showToast("File encrypted and uploaded successfully!", false);
-            uploadModal.classList.remove('active');
-            uploadForm.reset();
+        uploadForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            const fileInput = document.getElementById('file-input');
+            const file = fileInput.files[0];
+
+            if (!file) {
+                showToast('Please select a file.', true);
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', file);
+            formData.append(
+                'department',
+                document.getElementById('upload-dept').value
+            );
+            formData.append(
+                'classification',
+                document.getElementById('upload-class').value
+            );
+
+            const submitButton = uploadForm.querySelector(
+                'button[type="submit"]'
+            );
+
+            try {
+                submitButton.disabled = true;
+                submitButton.textContent = 'Uploading...';
+
+                const response = await fetch('/api/files/upload', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.message || 'Upload failed');
+                }
+
+                showToast('File uploaded successfully!', false);
+                uploadForm.reset();
+                document.getElementById('upload-modal')
+                    .classList.remove('active');
+
+                // Refresh the file list and dashboard after upload.
+                if (typeof loadFiles === 'function') {
+                    await loadFiles();
+                }
+
+                if (typeof loadDashboardStats === 'function') {
+                    await loadDashboardStats();
+                }
+
+            } catch (error) {
+                showToast(error.message || 'Upload failed.', true);
+            } finally {
+                submitButton.disabled = false;
+                submitButton.textContent = 'Encrypt & Upload';
+            }
         });
     }
+
 
     // Handle Share Submission
     const shareForm = document.getElementById('share-form');

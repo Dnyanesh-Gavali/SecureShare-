@@ -9,6 +9,10 @@ from werkzeug.security import check_password_hash
 from datetime import datetime, timedelta
 from pathlib import Path
 from flask import send_file
+import hashlib
+from pathlib import Path
+from werkzeug.utils import secure_filename
+from flask import send_from_directory
 
 from db import get_connection
 
@@ -1061,6 +1065,374 @@ def list_files():
 
         if conn is not None and conn.is_connected():
             conn.close()
+
+
+
+# ---------- FILE UPLOAD ----------
+
+BASE_DIR = Path(__file__).resolve().parent
+STORAGE_DIR = BASE_DIR / "storage"
+STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # 20 MB
+
+ALLOWED_EXTENSIONS = {
+    ".pdf", ".doc", ".docx", ".txt",
+    ".csv", ".xlsx", ".png", ".jpg", ".jpeg"
+}
+
+@app.route("/api/files/upload", methods=["POST"])
+def upload_file():
+    user_id = session.get("user_id")
+
+    if user_id is None:
+        return jsonify({
+            "status": "error",
+            "message": "Please log in first"
+        }), 401
+
+    uploaded = request.files.get("file")
+    department_name = request.form.get("department", "").strip()
+    classification = request.form.get("classification", "").strip().upper()
+
+    if not uploaded or not uploaded.filename:
+        return jsonify({
+            "status": "error",
+            "message": "Select a file to upload"
+        }), 400
+
+    filename = secure_filename(uploaded.filename)
+    extension = Path(filename).suffix.lower()
+
+    if not filename or extension not in ALLOWED_EXTENSIONS:
+        return jsonify({
+            "status": "error",
+            "message": "File type not allowed"
+        }), 400
+
+    levels = {"LOW": 1, "MEDIUM": 2, "HIGH": 3}
+
+    if classification not in levels:
+        return jsonify({
+            "status": "error",
+            "message": "Invalid classification level"
+        }), 400
+
+    conn = None
+    cursor = None
+    saved_path = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        # Confirm the logged-in user is active and get their clearance.
+        cursor.execute("""
+            SELECT department_id, clearance_level, status
+            FROM users
+            WHERE user_id = %s
+        """, (user_id,))
+        user = cursor.fetchone()
+
+        if not user or str(user["status"]).lower() != "active":
+            return jsonify({
+                "status": "error",
+                "message": "Active user not found"
+            }), 403
+
+        if user["clearance_level"] < levels[classification]:
+            return jsonify({
+                "status": "error",
+                "message": "Your clearance is too low for this classification"
+            }), 403
+
+        # Resolve the target department by its name.
+        cursor.execute("""
+            SELECT department_id
+            FROM departments
+            WHERE department_name = %s
+        """, (department_name,))
+        department = cursor.fetchone()
+
+        if not department:
+            return jsonify({
+                "status": "error",
+                "message": "Invalid department"
+            }), 400
+
+        department_id = department["department_id"]
+
+        # Enforce the existing department policy.
+        cursor.execute("""
+            SELECT 1
+            FROM department_policies
+            WHERE file_department_id = %s
+              AND blocked_department_id = %s
+            LIMIT 1
+        """, (department_id, user["department_id"]))
+
+        if cursor.fetchone():
+            return jsonify({
+                "status": "error",
+                "message": "Department policy blocks uploads to this department"
+            }), 403
+
+        # Read the file and calculate its checksum.
+        content = uploaded.read()
+
+        if not content:
+            return jsonify({
+                "status": "error",
+                "message": "The selected file is empty"
+            }), 400
+
+        checksum = hashlib.sha256(content).hexdigest()
+
+        # Use a unique disk filename to prevent overwriting another upload.
+        import uuid
+        disk_name = f"{uuid.uuid4().hex}_{filename}"
+        saved_path = STORAGE_DIR / disk_name
+        relative_path = f"storage/{disk_name}"
+
+        with open(saved_path, "wb") as output:
+            output.write(content)
+
+        cursor.execute("""
+            INSERT INTO files (
+                filename,
+                owner_id,
+                department_id,
+                classification_level,
+                storage_path,
+                checksum
+            )
+            VALUES (%s, %s, %s, %s, %s, %s)
+        """, (
+            filename,
+            user_id,
+            department_id,
+            levels[classification],
+            relative_path,
+            checksum
+        ))
+
+        file_id = cursor.lastrowid
+
+        cursor.execute("""
+            INSERT INTO audit_logs (
+                actor_id, file_id, action, result, details
+            )
+            VALUES (%s, %s, %s, %s, %s)
+        """, (
+            user_id,
+            file_id,
+            "FILE_UPLOAD",
+            "SUCCESS",
+            f"Uploaded {filename} to department {department_name}"
+        ))
+
+        conn.commit()
+
+        return jsonify({
+            "status": "success",
+            "message": "File uploaded successfully",
+            "file_id": file_id
+        }), 201
+
+    except Error:
+        if conn is not None:
+            conn.rollback()
+
+        # Remove the saved file if the database transaction fails.
+        if saved_path is not None and saved_path.exists():
+            saved_path.unlink()
+
+        app.logger.exception("File upload failed")
+        return jsonify({
+            "status": "error",
+            "message": "Could not save file to the database"
+        }), 500
+
+    except OSError:
+        if conn is not None:
+            conn.rollback()
+
+        if saved_path is not None and saved_path.exists():
+            saved_path.unlink()
+
+        app.logger.exception("Could not save uploaded file")
+        return jsonify({
+            "status": "error",
+            "message": "Could not save the uploaded file"
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        if conn is not None and conn.is_connected():
+            conn.close()
+
+
+@app.route("/api/files/<int:file_id>/delete", methods=["DELETE"])
+def delete_file(file_id):
+    user_id = session.get("user_id")
+
+    if not user_id:
+        return jsonify({
+            "status": "error",
+            "message": "Please log in first"
+        }), 401
+
+    conn = None
+    cursor = None
+    file_path = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        # Check file and owner
+        cursor.execute("""
+            SELECT file_id, filename, owner_id, storage_path
+            FROM files
+            WHERE file_id = %s
+        """, (file_id,))
+        file_record = cursor.fetchone()
+
+        if not file_record:
+            return jsonify({
+                "status": "error",
+                "message": "File not found"
+            }), 404
+
+        # Only owner or admin can delete
+        if file_record["owner_id"] != user_id and not is_admin(cursor, user_id):
+            return jsonify({
+                "status": "error",
+                "message": "Only the file owner or an admin can delete this file"
+            }), 403
+
+        # Resolve the path safely within storage/
+        storage_dir = (Path(app.root_path) / "storage").resolve()
+        candidate = (Path(app.root_path) / file_record["storage_path"]).resolve()
+
+        if not candidate.is_relative_to(storage_dir):
+            return jsonify({
+                "status": "error",
+                "message": "Invalid file storage path"
+            }), 400
+
+        file_path = candidate
+
+        # Delete dependent rows first. Audit logs are preserved.
+        cursor.execute(
+            "DELETE FROM file_permissions WHERE file_id = %s",
+            (file_id,)
+        )
+        cursor.execute(
+            "DELETE FROM file_versions WHERE file_id = %s",
+            (file_id,)
+        )
+
+        # Keep a record of the deletion in the audit log.
+        cursor.execute("""
+            INSERT INTO audit_logs
+                (actor_id, file_id, action, result, details)
+            VALUES (%s, %s, %s, %s, %s)
+        """, (
+            user_id,
+            file_id,
+            "FILE_DELETE",
+            "SUCCESS",
+            f"Deleted file: {file_record['filename']}"
+        ))
+
+        cursor.execute(
+            "DELETE FROM files WHERE file_id = %s",
+            (file_id,)
+        )
+
+        conn.commit()
+
+        # Delete the physical file only after the database succeeds.
+        if file_path.is_file():
+            file_path.unlink()
+
+        return jsonify({
+            "status": "success",
+            "message": "File deleted successfully"
+        }), 200
+
+    except Error:
+        if conn:
+            conn.rollback()
+
+        app.logger.exception("File deletion failed")
+        return jsonify({
+            "status": "error",
+            "message": "Database error while deleting file"
+        }), 500
+
+    except OSError:
+        app.logger.exception("Physical file deletion failed")
+        return jsonify({
+            "status": "error",
+            "message": "Database record was deleted, but the physical file could not be removed"
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn and conn.is_connected():
+            conn.close()
+
+
+@app.route("/api/dashboard/stats", methods=["GET"])
+def dashboard_stats():
+    user_id = session.get("user_id")
+
+    if user_id is None:
+        return jsonify({
+            "status": "error",
+            "message": "Authentication required"
+        }), 401
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute("""
+            SELECT
+                (SELECT COUNT(*) FROM files) AS total_files,
+                (SELECT COUNT(*) FROM users
+                 WHERE LOWER(status) = 'active') AS active_users,
+                (SELECT COUNT(*) FROM file_permissions) AS permissions_granted
+        """)
+
+        stats = cursor.fetchone()
+
+        return jsonify({
+            "status": "success",
+            "stats": stats
+        }), 200
+
+    except Error:
+        app.logger.exception("Failed to load dashboard statistics")
+        return jsonify({
+            "status": "error",
+            "message": "Could not load dashboard statistics"
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None and conn.is_connected():
+            conn.close()
+
 
 if __name__ == "__main__":
     app.run(debug=True)
