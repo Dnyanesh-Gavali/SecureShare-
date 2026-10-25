@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard | Secure-Share</title>
+    <link rel="stylesheet" href="../static/style.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Sidebar Navigation -->
+        <nav class="sidebar">
+            <div class="brand-header">
+                <span class="shield-icon">🛡️</span>
+                <h2>Secure-Share</h2>
+            </div>
+            <ul class="nav-links">
+                <li class="active"><a href="#">Dashboard</a></li>
+                <li><a href="#">Files</a></li>
+                <li><a href="#">Departments</a></li>
+                <li><a href="#">Permissions</a></li>
+                <li><a href="#">Audit Logs</a></li>
+            </ul>
+            <div class="user-profile" id="current-user-display">
+                <!-- Injected via JS -->
+            </div>
+        </nav>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="topbar">
+                <div class="search-bar">
+                    <input type="text" placeholder="Search files, departments...">
+                </div>
+                <div class="header-actions">
+                    <button class="btn-primary" id="upload-btn">Upload File</button>
+                </div>
+            </header>
+
+            <div class="content-header">
+                <h1>Secure File Portal Dashboard</h1>
+                <p>Corporate Data & Access Management</p>
+            </div>
+
+            <!-- Metrics -->
+            <section class="metrics-grid">
+                <div class="metric-card">
+                    <p>Total Files</p>
+                    <h3 id="metric-files">--</h3>
+                </div>
+                <div class="metric-card">
+                    <p>Active Users</p>
+                    <h3 id="metric-users">--</h3>
+                </div>
+                <div class="metric-card">
+                    <p>Permissions Granted</p>
+                    <h3 id="metric-perms">--</h3>
+                </div>
+            </section>
+
+            <!-- File Explorer -->
+            <section class="file-explorer">
+                <h2>File Explorer</h2>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Filename</th>
+                            <th>Department</th>
+                            <th>Classification</th>
+                            <th>Clearance</th>
+                            <th>Owner</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="file-table-body">
+                        <!-- Rows injected via JS -->
+                    </tbody>
+                </table>
+            </section>
+        </main>
+    </div>
+    <script src="../static/mockData.js"></script>
+    <script src="../static/script.js"></script>
+</body>
+</html>
