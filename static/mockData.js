@@ -11,10 +11,38 @@ const mockData = {
         role: "Admin"
     },
     files: [
-        { filename: "salary_report.pdf", department: "HR", classification: "HIGH", clearance: "L3", owner: "Aarav Sharma" },
-        { filename: "project_report.pdf", department: "Engineering", classification: "MEDIUM", clearance: "L2", owner: "Diya Patel" },
-        { filename: "quarterly_budget.xlsx", department: "Finance", classification: "HIGH", clearance: "L3", owner: "Rohan Mehta" },
-        { filename: "compliance_guidelines.pdf", department: "HR", classification: "LOW", clearance: "L1", owner: "Admin User" }
+        {
+            file_id: 1,
+            filename: "salary_report.pdf",
+            department: "HR",
+            classification: "HIGH",
+            clearance: "L3",
+            owner: "Aarav Sharma"
+        },
+        {
+            file_id: 2,
+            filename: "project_report.pdf",
+            department: "Engineering",
+            classification: "MEDIUM",
+            clearance: "L2",
+            owner: "Diya Patel"
+        },
+        {
+            file_id: 3,
+            filename: "quarterly_budget.xlsx",
+            department: "Finance",
+            classification: "HIGH",
+            clearance: "L3",
+            owner: "Rohan Mehta"
+        },
+        {
+            file_id: 4,
+            filename: "compliance_guidelines.pdf",
+            department: "HR",
+            classification: "LOW",
+            clearance: "L1",
+            owner: "Admin User"
+        }
     ],
 
     auditLogs: [
