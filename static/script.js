@@ -49,30 +49,42 @@ document.addEventListener("DOMContentLoaded", () => {
             localStorage.setItem('secureShareUsers', JSON.stringify(users));
 
             showToast("Account registered! Redirecting...", false); // Green success toast
-            setTimeout(() => window.location.href = 'login.html', 1500); // Delay so user reads toast
-        });
+            setTimeout(() => window.location.href = '/login', 1500);
+                });
     }
 
     const loginForm = document.getElementById('login-form');
     if (loginForm) {
-        loginForm.addEventListener('submit', (e) => {
+        loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
 
             const email = document.getElementById('email').value;
             const password = document.getElementById('password').value;
 
-            const users = JSON.parse(localStorage.getItem('secureShareUsers')) || [];
-            const validUser = users.find(user => user.email === email && user.password === password);
+            try {
+                // 1. Send the email and password to Flask
+                const response = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: email, password: password })
+                });
 
-            if (validUser) {
-                localStorage.setItem('currentUser', JSON.stringify(validUser));
-                window.location.href = 'index.html';
-            } else {
-                showToast("Invalid email or password. Please try again.", true);
+                const data = await response.json();
+
+                // 2. Handle the server's response
+                if (response.ok) {
+                    // Flask successfully verified the hashed database password
+                    showToast("Login successful! Redirecting...", false);
+                    setTimeout(() => window.location.href = '/', 1000);
+                } else {
+                    // Invalid email or password
+                    showToast(data.message || "Invalid credentials. Please try again.", true);
+                }
+            } catch (error) {
+                showToast("Cannot connect to the server.", true);
             }
         });
     }
-
     // ==========================================
     // 2. DASHBOARD PAGE (Index)
     // ==========================================
@@ -102,7 +114,7 @@ document.addEventListener("DOMContentLoaded", () => {
             // Attach event listener to the logout button
             document.getElementById('logout-btn').addEventListener('click', () => {
                 localStorage.removeItem('currentUser');
-                window.location.href = 'login.html';
+                window.location.href = '/login';
             });
         }
 

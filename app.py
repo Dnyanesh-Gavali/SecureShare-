@@ -3,7 +3,7 @@ import os
 from datetime import timedelta
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request, session
+from flask import Flask, jsonify, request, session,render_template
 from mysql.connector import Error
 from werkzeug.security import check_password_hash
 
@@ -24,12 +24,18 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 @app.route("/")
 def home():
-    return jsonify({
-        "project": "SecureShare",
-        "message": "Backend is Running",
-        "status": "success"
-    })
+    # Only show dashboard if logged in, otherwise route to login
+    if "user_id" not in session:
+        return render_template("login.html")
+    return render_template("index.html")
 
+@app.route("/login")
+def login_page():
+    return render_template("login.html")
+
+@app.route("/register")
+def register_page():
+    return render_template("register.html")
 
 @app.route("/api/health")
 def health():
